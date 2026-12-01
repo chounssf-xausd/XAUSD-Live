@@ -8,7 +8,11 @@ DAY = 24 * HOUR
 
 KH_OFFSET_H = 7                     # Cambodia = UTC+7
 ASIA_UTC = (0, 6)                   # Asian session 07:00-13:00 Cambodia
-KILLZONES_UTC = {"London": (7, 10), "New York": (12, 15)}   # 14-17 / 19-22 Cambodia
+# best hours of each session (UTC). Cambodia time: Asia 07-11, London 14-17, New York 19-22
+KILLZONES_UTC = {"Asia": (0, 4), "London": (7, 10), "New York": (12, 15)}
+# which market is awake (UTC hours). Cambodia: Asia 05-14, Europe/London 14-19, London+New York 19-23, New York 23-04
+SESSIONS_UTC = [(22, 24, "អាស៊ី (Sydney/Tokyo)"), (0, 7, "អាស៊ី (Tokyo)"), (7, 12, "អឺរ៉ុប / London"),
+                (12, 16, "London + New York"), (16, 21, "New York"), (21, 22, "ចន្លោះស្ងាត់ (New York បិទ)")]
 CONTRACT_OZ = 100                   # 1 lot XAUUSD = 100 oz
 
 
@@ -67,6 +71,14 @@ def killzone(ms):
         if a <= h < b:
             return name
     return None
+
+
+def session(ms):
+    h = utc(ms).hour
+    for a, b, name in SESSIONS_UTC:
+        if a <= h < b:
+            return name
+    return ""
 
 
 def ema(values, n):

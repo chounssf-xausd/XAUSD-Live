@@ -52,7 +52,10 @@ def event(trade, ev, price):
 
 def status(result, stats, balance, risk_pct, offset_ok):
     lines = [f"<b>{STATUS[result['status']]} — XAUUSD {f(result['price']) if result['price'] else ''}</b>",
-             escape(result["headline"]), escape(result["summary"]), ""]
+             escape(result["headline"]), escape(result["summary"])]
+    if result.get("session"):
+        lines.append(f"🌍 វគ្គផ្សារឥឡូវ៖ {escape(result['session'])}")
+    lines.append("")
     for item in result.get("checklist", []):
         lines.append(("✅ " if item["ok"] else "▫️ ") + escape(item["text"]))
     if result.get("setup"):

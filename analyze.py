@@ -1,5 +1,5 @@
 """Turns candles + news into one JSON-ready analysis result."""
-from core import (atr, ema, liquidity_pools, killzone, market_open, utc, KH_OFFSET_H, HOUR)
+from core import (atr, ema, liquidity_pools, killzone, session, market_open, utc, KH_OFFSET_H, HOUR)
 from strategy import find_setup, watch_plan, MIN_SCORE
 from news import news_block
 
@@ -40,7 +40,7 @@ def analyze(c5, c1h, now_ms, news_events=None):
         {"ok": slope_ok, "text": f"និន្នាការ 1H {bias_km} (EMA50 = {ema50:.2f})"
                                  + ("" if slope_ok else " — EMA មិនទាន់ស្របទិស")},
         {"ok": kz is not None, "text": f"ក្នុង {kz} Killzone" if kz else
-            "នៅក្រៅ Killzone (London 14–17 / New York 19–22)"},
+            "នៅក្រៅ Killzone (Asia 07–11 / London 14–17 / New York 19–22)"},
         {"ok": bool(setup), "text": f"Liquidity Sweep នៃ {setup['swept']}" if setup else
             "មិនទាន់មាន Liquidity Sweep"},
         {"ok": bool(setup), "text": "MSS (បំបែករចនាសម្ព័ន្ធ)" if setup else "មិនទាន់មាន MSS"},
@@ -71,7 +71,7 @@ def analyze(c5, c1h, now_ms, news_events=None):
     return {
         "status": status, "price": price, "atr": a, "headline": headline, "summary": summary,
         "bias": {"dir": bias, "ema50": ema50, "slope_ok": slope_ok},
-        "killzone": kz, "setup": signal, "weak_setup": setup if setup and not signal else None,
+        "killzone": kz, "session": session(now_ms), "setup": signal, "weak_setup": setup if setup and not signal else None,
         "plans": plans, "checklist": checklist,
         "pools": [p.to_dict() for p in sorted(pools, key=lambda p: -p.price)],
         "news_block": block,
