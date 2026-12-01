@@ -1,4 +1,4 @@
-"""One analysis round. GitHub runs this every ~5 minutes."""
+"""One analysis round. server.py calls this every 5 minutes (GitHub Actions can still run it by hand)."""
 import json
 import os
 import time
@@ -17,11 +17,23 @@ from chart import render
 from tg_client import Telegram
 
 DEFAULT_STATE = {"owner": None, "offset_id": 0, "trades": [], "seen": [], "last_daily": None,
-                 "balance": 1000.0, "risk_pct": 1.0, "price_offset": 0.0, "fail_count": 0}
+                 "balance": 1000.0, "risk_pct": 1.0, "price_offset": 0.0, "fail_count": 0,
+                 "hourly": True, "last_hourly": None, "menu_url": None}
+DEFAULT_REPO = "chounssf-xausd/XAUSD-Live"
 
 
-def pages_url():
-    repo = os.environ.get("GITHUB_REPOSITORY", "owner/gold-live")
+def pages_url(store=None):
+    """Address of the Gold Live page: the server's own address if known, else GitHub Pages."""
+    own = os.environ.get("PUBLIC_URL") or os.environ.get("RAILWAY_PUBLIC_DOMAIN")
+    if not own and store:
+        try:
+            with open(os.path.join(store, "public_url.txt"), encoding="utf-8") as fh:
+                own = fh.read().strip()
+        except OSError:
+            own = None
+    if own:
+        return (own if own.startswith("http") else "https://" + own).rstrip("/") + "/"
+    repo = os.environ.get("GITHUB_REPOSITORY") or DEFAULT_REPO
     owner, name = repo.split("/")
     owner = owner.lower()
     if name.lower() == f"{owner}.github.io":
@@ -38,14 +50,16 @@ def load(path, default):
 
 
 def save(path, obj):
-    with open(path, "w", encoding="utf-8") as fh:
+    tmp = path + ".tmp"                       # write to a spare file first, so a restart can't leave half a file
+    with open(tmp, "w", encoding="utf-8") as fh:
         json.dump(obj, fh, ensure_ascii=False, indent=1)
+    os.replace(tmp, path)
 
 
-def handle_updates(tg, state, url):
+def handle_updates(tg, state, url, timeout=0):
     """Reads new chat messages. Returns set of owner requests like {'status'}."""
     wants = set()
-    for u in tg.updates(state["offset_id"] + 1 if state["offset_id"] else 0):
+    for u in tg.updates(state["offset_id"] + 1 if state["offset_id"] else 0, timeout):
         state["offset_id"] = u["update_id"]
         msg = u.get("message") or {}
         chat = (msg.get("chat") or {}).get("id")
@@ -83,23 +97,32 @@ def handle_updates(tg, state, url):
                               f"{val:g}{'%' if key == 'risk_pct' else ''}")
             except (IndexError, ValueError):
                 tg.send(chat, "សូមវាយដូចនេះ៖ /balance 1000 ឬ /risk 1")
+        elif cmd == "/hourly":
+            arg = args[0].lower() if args else ""
+            if arg in ("on", "off"):
+                state["hourly"] = arg == "on"
+                tg.send(chat, "✅ សាររៀងរាល់ម៉ោង៖ បើក" if state["hourly"] else "✅ សាររៀងរាល់ម៉ោង៖ បិទ")
+            else:
+                tg.send(chat, "សូមវាយដូចនេះ៖ /hourly on ឬ /hourly off")
     return wants
 
 
-def run(store, token, now_ms=None, session=None, tg=None, fetch=None):
+def run(store, token, now_ms=None, session=None, tg=None, fetch=None, wants=None):
+    """wants=None: read Telegram commands here (GitHub mode). Otherwise the caller already read them."""
     now_ms = now_ms or int(time.time() * 1000)
     session = session or requests.Session()
     os.makedirs(store, exist_ok=True)
     state = load(os.path.join(store, "state.json"), DEFAULT_STATE)
-    url = pages_url()
+    url = pages_url(store)
     tg = tg or (Telegram(token, session) if token else None)
 
-    wants = set()
-    if tg:
+    instant = wants is not None
+    if tg and not instant:
         try:
             wants = handle_updates(tg, state, url)
         except Exception:  # noqa: BLE001
             traceback.print_exc()
+    wants = wants or set()
 
     fetch = fetch or {
         "c5": lambda: D.fetch_candles(session, "5m", 600),
@@ -162,6 +185,12 @@ def run(store, token, now_ms=None, session=None, tg=None, fetch=None):
 
     if tg and state["owner"]:
         owner, bal, risk = state["owner"], state["balance"], state["risk_pct"]
+        if state.get("menu_url") != url:          # the page moved (e.g. to the new server): update the button
+            try:
+                tg.menu_button(owner, url)
+                state["menu_url"] = url
+            except Exception:  # noqa: BLE001
+                traceback.print_exc()
         try:
             if new_signal:
                 tg.photo(owner, chart_path, f"⚡ {M.SIDE[s['side']]} XAUUSD", button_url=url)
@@ -170,13 +199,24 @@ def run(store, token, now_ms=None, session=None, tg=None, fetch=None):
                 tg.send(owner, m)
             kh = utc(now_ms + KH_OFFSET_H * HOUR)
             today = kh.strftime("%Y-%m-%d")
+            hour_key = kh.strftime("%Y-%m-%d %H")
+            told = new_signal                      # already sent a full picture this round?
             if kh.hour >= 7 and state["last_daily"] != today and result["status"] != "CLOSED":
+                told = True
                 state["last_daily"] = today
                 tg.photo(owner, chart_path, "☀️ សង្ខេបមាសថ្ងៃនេះ", button_url=url)
                 tg.send(owner, M.daily(result, upcoming(news, now_ms), st, bal, risk, offset_ok))
             elif "status" in wants:
+                told = True
                 tg.photo(owner, chart_path, f"{M.STATUS[result['status']]} XAUUSD", button_url=url)
-                tg.send(owner, M.status(result, st, bal, risk, offset_ok) + "\n\n" + M.LATE)
+                tg.send(owner, M.status(result, st, bal, risk, offset_ok)
+                        + ("" if instant else "\n\n" + M.LATE))
+            if state["last_hourly"] != hour_key:   # a new clock hour has started
+                state["last_hourly"] = hour_key
+                if state["hourly"] and not told and result["status"] != "CLOSED":
+                    tg.photo(owner, chart_path,
+                             f"🕐 {kh.strftime('%H')}:00 — {M.STATUS[result['status']]} XAUUSD", button_url=url)
+                    tg.send(owner, M.hourly(result, st, bal, risk, offset_ok, kh.strftime("%H")))
         except Exception:  # noqa: BLE001
             traceback.print_exc()
 

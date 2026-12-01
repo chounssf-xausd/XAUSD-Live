@@ -132,6 +132,7 @@ document.documentElement.dataset.theme = scheme;
 const qs = new URLSearchParams(location.search);
 function dataBase() {
   if (qs.get("data")) return qs.get("data").replace(/\/?$/, "/");
+  if (!location.hostname.endsWith("github.io")) return "data/";   // running on the bot's own server
   const owner = location.hostname.split(".")[0];
   const parts = location.pathname.split("/").filter(Boolean);
   const repo = parts[0] || `${owner}.github.io`;
@@ -169,7 +170,7 @@ async function load() {
     document.getElementById("updated").textContent = "";
     document.getElementById("app").innerHTML = `<section class="empty">
       <h2>មិនទាន់មានទិន្នន័យ</h2>
-      <p class="muted">Bot មិនទាន់វិភាគលើកដំបូងទេ។ ចូលទៅ GitHub ផ្ទាំង Actions ហើយចុច “Run workflow” ម្តង រួចរង់ចាំ 2 នាទី។</p>
+      <p class="muted">Bot មិនទាន់វិភាគលើកដំបូងទេ។ សូមរង់ចាំ 1–2 នាទី ហើយបើកទំព័រនេះម្តងទៀត។</p>
     </section>`;
   }
 }
@@ -350,7 +351,7 @@ function openTV() {
 load();
 livePrice();
 setInterval(livePrice, 10000);
-setInterval(load, 60000);
+setInterval(load, 30000);
 </script>
 </body>
 </html>

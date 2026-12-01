@@ -15,14 +15,15 @@ class Telegram:
             data = {k: (json.dumps(v) if isinstance(v, (dict, list)) else v) for k, v in params.items()}
             r = self.s.post(url, data=data, files=files, timeout=30)
         else:
-            r = self.s.post(url, json=params, timeout=30)
+            r = self.s.post(url, json=params, timeout=params.get("timeout", 0) + 30)
         body = r.json()
         if not body.get("ok"):
             raise RuntimeError(f"Telegram {method}: {body.get('description')}")
         return body["result"]
 
-    def updates(self, offset):
-        return self.call("getUpdates", offset=offset, timeout=0,
+    def updates(self, offset, timeout=0):
+        """timeout > 0 waits that many seconds for a new message (so commands are answered at once)."""
+        return self.call("getUpdates", offset=offset, timeout=timeout,
                          allowed_updates=["message"])
 
     def send(self, chat_id, text, button_url=None):
@@ -49,6 +50,7 @@ class Telegram:
             {"command": "status", "description": "ស្ថានភាពមាសឥឡូវនេះ"},
             {"command": "balance", "description": "កំណត់ទុន ឧ. /balance 1000"},
             {"command": "risk", "description": "កំណត់ហានិភ័យ % ឧ. /risk 1"},
+            {"command": "hourly", "description": "សាររៀងរាល់ម៉ោង ឧ. /hourly off"},
             {"command": "help", "description": "របៀបប្រើ"},
         ])
 

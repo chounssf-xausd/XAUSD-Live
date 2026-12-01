@@ -81,11 +81,16 @@ def daily(result, upcoming, stats, balance, risk_pct, offset_ok):
             + f"\n\n<b>📰 ព័ត៌មាន USD ក្នុង 24 ម៉ោង (ម៉ោងកម្ពុជា)</b>\n{news}")
 
 
+def hourly(result, stats, balance, risk_pct, offset_ok, hour):
+    return f"<b>🕐 របាយការណ៍ម៉ោង {hour}:00</b>\n\n" + status(result, stats, balance, risk_pct, offset_ok)
+
+
 WELCOME = ("<b>សួស្តី! ខ្ញុំជា Gold Live Bot 🟡</b>\n\n"
-           "ខ្ញុំវិភាគមាស XAUUSD រៀងរាល់ ~5 នាទី ហើយផ្ញើសារមកអ្នកតែពេល៖\n"
-           "• មានសញ្ញាទិញ/លក់ថ្មី\n• សញ្ញាប៉ះ TP ឬ SL\n• សង្ខេបរៀងរាល់ព្រឹក ម៉ោង 7\n\n"
+           "ខ្ញុំវិភាគមាស XAUUSD រៀងរាល់ 5 នាទី ហើយផ្ញើសារមកអ្នកពេល៖\n"
+           "• មានសញ្ញាទិញ/លក់ថ្មី\n• តម្លៃចូលតំបន់ចូល ឬប៉ះ TP / SL\n"
+           "• សង្ខេបរៀងរាល់ព្រឹក ម៉ោង 7\n• របាយការណ៍ខ្លីរៀងរាល់ 1 ម៉ោង\n\n"
            "ពាក្យបញ្ជា៖\n/status — ស្ថានភាពឥឡូវ\n/balance 1000 — កំណត់ទុន ($)\n"
-           "/risk 1 — កំណត់ហានិភ័យ (%)\n\n"
+           "/risk 1 — កំណត់ហានិភ័យ (%)\n/hourly off — បិទសាររៀងរាល់ម៉ោង (/hourly on បើកវិញ)\n\n"
            "ចុចប៊ូតុងខាងក្រោមដើម្បីបើកទំព័រ Gold Live។\n\n"
            "⚠️ នេះគ្រាន់តែជាជំនួយវិភាគ មិនមែនការធានាថាឈ្នះទេ។")
 
