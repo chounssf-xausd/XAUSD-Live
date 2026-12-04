@@ -47,6 +47,8 @@ class Telegram:
     def commands(self):
         return self.call("setMyCommands", commands=[
             {"command": "status", "description": "ស្ថានភាពមាសឥឡូវនេះ"},
+            {"command": "strategy", "description": "ជ្រើសយុទ្ធសាស្ត្រ ឧ. /strategy 2"},
+            {"command": "backtest", "description": "សាកល្បងយុទ្ធសាស្ត្រលើ 30 ថ្ងៃមុន"},
             {"command": "balance", "description": "កំណត់ទុន ឧ. /balance 1000"},
             {"command": "risk", "description": "កំណត់ហានិភ័យ % ឧ. /risk 1"},
             {"command": "help", "description": "របៀបប្រើ"},

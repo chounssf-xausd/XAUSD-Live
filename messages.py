@@ -26,13 +26,60 @@ def _levels(s, balance, risk_pct):
 
 def signal(result, balance, risk_pct):
     s = result["setup"]
-    why = "\n".join(f"• {escape(r)}" for r in s["reasons"])
+    why = "\n".join(f"• {escape(r)}" for r in s.get("why") or s["reasons"])
     return (f"<b>⚡ សញ្ញាថ្មី៖ {SIDE[s['side']]} XAUUSD</b>\n"
+            f"🧠 {escape(s.get('strategy_name', 'SMC'))}\n"
             f"ពិន្ទុ {s['score']}/100 — តម្លៃឥឡូវ {f(result['price'])}\n\n"
             f"{_levels(s, balance, risk_pct)}\n\n"
-            f"<b>មូលហេតុ</b>\n• បោស liquidity {escape(s['swept'])} ({f(s['swept_price'])})\n"
-            f"• MSS បំបែក {f(s['mss_ref'])} • មាន FVG\n{why}\n\n"
+            f"<b>មូលហេតុ</b>\n{why}\n\n"
             "⏳ ដាក់ Limit order ក្នុងតំបន់ចូល។ បើតម្លៃមិនមកក្នុង 2 ម៉ោង សញ្ញានឹងផុតកំណត់។")
+
+
+STRAT_HELP = {
+    "combo": "រត់ទាំង 4 ខាងក្រោម ហើយរើសសញ្ញាពិន្ទុខ្ពស់បំផុត។ បើ 2 យុទ្ធសាស្ត្រព្រមគ្នា ពិន្ទុកើន។ សញ្ញាច្រើនបំផុត",
+    "ema": "ដើរតាមនិន្នាការ 1H៖ រង់ចាំតម្លៃថយមក EMA21 ហើយមានទៀនបញ្ជាក់ + RSI។ ពេញនិយមបំផុត សញ្ញាច្រើន",
+    "breakout": "រង់ចាំតម្លៃបំបែក Asian Range (07–13) ពេល London/NY ហើយចូលពេល retest។ ប្រហែល 0–1 សញ្ញា/ថ្ងៃ",
+    "smc_lite": "ដូច SMC ដើម តែមិនទាមទារ FVG ហើយចូលនៅ pullback 50–70%។ សញ្ញាច្រើនជាង SMC ដើម",
+    "smc": "យុទ្ធសាស្ត្រដើម៖ Sweep + MSS + FVG។ តឹងរ៉ឹង សញ្ញាតិច",
+}
+
+
+def _bt_line(st):
+    if not st or not st.get("signals"):
+        return "គ្មានសញ្ញា"
+    wr = f"{st['win_rate']}%" if st["win_rate"] is not None else "–"
+    return (f"{st['signals']} សញ្ញា (~{st['per_day']}/ថ្ងៃ) • ឈ្នះ {wr} • "
+            f"សរុប {st['total_r']:+.1f}R")
+
+
+def strategy_menu(current, bt=None):
+    from strategies import NAMES, ORDER
+    lines = ["<b>🧠 ជ្រើសយុទ្ធសាស្ត្រ</b>", f"ឥឡូវ៖ <b>{escape(NAMES[current])}</b>", ""]
+    for i, k in enumerate(ORDER, 1):
+        mark = "👉 " if k == current else ""
+        lines.append(f"{mark}<b>{i}. {escape(NAMES[k])}</b>\n{escape(STRAT_HELP[k])}")
+        if bt and k in bt:
+            lines.append(f"📊 Backtest៖ {_bt_line(bt[k])}")
+        lines.append("")
+    lines.append("វាយ <b>/strategy 2</b> (លេខ) ដើម្បីប្តូរ។\nវាយ <b>/backtest</b> ដើម្បីសាកល្បងលើ 30 ថ្ងៃមុន។")
+    return "\n".join(lines)
+
+
+def backtest(rows, current):
+    best = max((r for r in rows if r[2].get("signals", 0) >= 10),
+               key=lambda r: r[2]["total_r"], default=None)
+    lines = ["<b>📊 លទ្ធផល Backtest (30 ថ្ងៃមុន)</b>", ""]
+    for k, name, st in rows:
+        mark = "👉 " if k == current else ""
+        lines += [f"{mark}<b>{escape(name)}</b>", _bt_line(st), ""]
+    if best:
+        from strategies import ORDER
+        lines.append(f"🏆 ល្អបំផុត (សរុប R)៖ <b>{escape(best[1])}</b> — "
+                     f"វាយ /strategy {ORDER.index(best[0]) + 1} ដើម្បីប្រើ")
+    lines.append("\nℹ️ ឈ្នះ = ប៉ះ TP1 យ៉ាងហោចណាស់។ R = ចំណេញ/ខាតគិតជាចំនួនហានិភ័យ "
+                 "(1R = ចំនួនដែលអ្នកប្រថុយក្នុង 1 ការជួញដូរ)។ សរុប R វិជ្ជមាន = ចំណេញ។\n"
+                 "⚠️ លទ្ធផលអតីតកាល មិនធានាអនាគតទេ។")
+    return "\n".join(lines)
 
 
 EVENT_TEXT = {
@@ -53,6 +100,8 @@ def event(trade, ev, price):
 def status(result, stats, balance, risk_pct, offset_ok):
     lines = [f"<b>{STATUS[result['status']]} — XAUUSD {f(result['price']) if result['price'] else ''}</b>",
              escape(result["headline"]), escape(result["summary"])]
+    if result.get("strategy_name"):
+        lines.insert(1, f"🧠 យុទ្ធសាស្ត្រ៖ {escape(result['strategy_name'])}")
     if result.get("session"):
         lines.append(f"🌍 វគ្គផ្សារឥឡូវ៖ {escape(result['session'])}")
     lines.append("")
@@ -93,7 +142,8 @@ WELCOME = ("<b>សួស្តី! ខ្ញុំជា Gold Live Bot 🟡</b>\
            "• មានសញ្ញាទិញ/លក់ថ្មី\n• តម្លៃចូលតំបន់ចូល ឬប៉ះ TP / SL\n"
            "• សង្ខេបរៀងរាល់ព្រឹក ម៉ោង 7\n• របាយការណ៍ខ្លីរៀងរាល់ 1 ម៉ោង\n\n"
            "ពាក្យបញ្ជា៖\n/status — ស្ថានភាពឥឡូវ\n/balance 1000 — កំណត់ទុន ($)\n"
-           "/risk 1 — កំណត់ហានិភ័យ (%)\n/hourly off — បិទសាររៀងរាល់ម៉ោង (/hourly on បើកវិញ)\n\n"
+           "/risk 1 — កំណត់ហានិភ័យ (%)\n/hourly off — បិទសាររៀងរាល់ម៉ោង (/hourly on បើកវិញ)\n"
+           "/strategy — ជ្រើសយុទ្ធសាស្ត្រ\n/backtest — សាកល្បងយុទ្ធសាស្ត្រលើ 30 ថ្ងៃមុន\n\n"
            "ចុចប៊ូតុងខាងក្រោមដើម្បីបើកទំព័រ Gold Live។\n\n"
            "⚠️ នេះគ្រាន់តែជាជំនួយវិភាគ មិនមែនការធានាថាឈ្នះទេ។")
 

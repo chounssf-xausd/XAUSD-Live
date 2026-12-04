@@ -175,3 +175,22 @@ def liquidity_pools(c5, c1h, now_ms, a):
         for s in [s for s in sw if s.kind == kind][-3:]:
             pools.append(Pool(name, s.price, pk, False))
     return pools
+
+
+def rsi(values, n=14):
+    """Wilder RSI, same length as values (first n values use what is available)."""
+    if len(values) < 2:
+        return [50.0] * len(values)
+    out = [50.0]
+    gain = loss = 0.0
+    for i in range(1, len(values)):
+        d = values[i] - values[i - 1]
+        g, l_ = max(d, 0.0), max(-d, 0.0)
+        if i <= n:
+            gain += (g - gain) / i
+            loss += (l_ - loss) / i
+        else:
+            gain = (gain * (n - 1) + g) / n
+            loss = (loss * (n - 1) + l_) / n
+        out.append(100.0 if loss == 0 else 100 - 100 / (1 + gain / loss))
+    return out

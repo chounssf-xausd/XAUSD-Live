@@ -9,6 +9,8 @@ import requests
 
 import data as D
 from analyze import analyze, kh_time
+from strategies import NAMES, ORDER, DEFAULT
+from backtest import compare
 from core import KH_OFFSET_H, HOUR, utc
 from news import fetch_news, upcoming
 from tracker import new_trade, update, stats, CLOSED
@@ -18,7 +20,9 @@ from tg_client import Telegram
 
 DEFAULT_STATE = {"owner": None, "offset_id": 0, "trades": [], "seen": [], "last_daily": None,
                  "balance": 1000.0, "risk_pct": 1.0, "price_offset": 0.0, "fail_count": 0,
-                 "hourly": True, "last_hourly": None, "menu_url": None}
+                 "hourly": True, "last_hourly": None, "menu_url": None,
+                 "strategy": DEFAULT, "cmd_ver": 1}
+CMD_VER = 2          # bump when the Telegram command menu changes
 DEFAULT_REPO = "chounssf-xausd/XAUSD-Live"
 
 
@@ -97,6 +101,19 @@ def handle_updates(tg, state, url, timeout=0):
                               f"{val:g}{'%' if key == 'risk_pct' else ''}")
             except (IndexError, ValueError):
                 tg.send(chat, "សូមវាយដូចនេះ៖ /balance 1000 ឬ /risk 1")
+        elif cmd == "/backtest":
+            wants.add("backtest")
+            tg.send(chat, "⏳ កំពុងសាកល្បងយុទ្ធសាស្ត្រទាំងអស់លើទិន្នន័យ 30 ថ្ងៃមុន… (ប្រហែល 1 នាទី)")
+        elif cmd == "/strategy":
+            pick = args[0].lower() if args else ""
+            if pick.isdigit() and 1 <= int(pick) <= len(ORDER):
+                pick = ORDER[int(pick) - 1]
+            if pick in NAMES:
+                state["strategy"] = pick
+                tg.send(chat, f"✅ បានប្តូរទៅ៖ <b>{M.escape(NAMES[pick])}</b>")
+                wants.add("status")
+            else:
+                tg.send(chat, M.strategy_menu(state.get("strategy", DEFAULT), state.get("bt_last")))
         elif cmd == "/hourly":
             arg = args[0].lower() if args else ""
             if arg in ("on", "off"):
@@ -117,6 +134,12 @@ def run(store, token, now_ms=None, session=None, tg=None, fetch=None, wants=None
     tg = tg or (Telegram(token, session) if token else None)
 
     instant = wants is not None
+    if tg and state["owner"] and state.get("cmd_ver") != CMD_VER:   # show the new commands in the menu
+        try:
+            tg.commands()
+            state["cmd_ver"] = CMD_VER
+        except Exception:  # noqa: BLE001
+            traceback.print_exc()
     if tg and not instant:
         try:
             wants = handle_updates(tg, state, url)
@@ -153,7 +176,7 @@ def run(store, token, now_ms=None, session=None, tg=None, fetch=None, wants=None
     except Exception:  # noqa: BLE001
         news = []
 
-    result = analyze(c5, c1h, now_ms, news)
+    result = analyze(c5, c1h, now_ms, news, state.get("strategy", DEFAULT))
 
     # follow open trades
     msgs = []
@@ -168,9 +191,12 @@ def run(store, token, now_ms=None, session=None, tg=None, fetch=None, wants=None
     new_signal = False
     if s:
         tid = f"{s['side']}-{s['fvg_t']}"
-        if tid not in state["seen"]:
+        busy = any(t["side"] == s["side"] and t["status"] in ("pending", "open", "tp1")
+                   for t in state["trades"])          # one trade per side at a time
+        if tid not in state["seen"] and not busy:
             state["seen"] = (state["seen"] + [tid])[-200:]
             trade = new_trade(s)
+            trade["strategy"] = s.get("strategy", "smc")
             update(trade, [x for x in c5 if x.t > trade["created_t"]])
             if trade["status"] in ("pending", "open"):
                 state["trades"].append(trade)
@@ -182,6 +208,18 @@ def run(store, token, now_ms=None, session=None, tg=None, fetch=None, wants=None
         render(c5, result, chart_path)
     except Exception:  # noqa: BLE001
         traceback.print_exc()
+
+    if tg and state["owner"] and "backtest" in wants:
+        try:
+            h5 = fetch.get("hist5", lambda: D.fetch_history(session, "5m", 30))()
+            h1 = fetch.get("hist1h", lambda: D.fetch_history(session, "1h", 45))()
+            h5, h1 = D.shift(h5, offset), D.shift(h1, offset)
+            rows = compare(h5, h1)
+            state["bt_last"] = {k: st for k, _, st in rows}
+            tg.send(state["owner"], M.backtest(rows, state.get("strategy", DEFAULT)))
+        except Exception as e:  # noqa: BLE001
+            traceback.print_exc()
+            tg.send(state["owner"], f"⚠️ Backtest មិនដំណើរការ៖ {M.escape(str(e))[:200]}")
 
     if tg and state["owner"]:
         owner, bal, risk = state["owner"], state["balance"], state["risk_pct"]

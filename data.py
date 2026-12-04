@@ -71,3 +71,40 @@ def spot_offset(spot, paxg_last, previous=0.0):
     if abs(off) > 0.02 * paxg_last:
         return previous, False
     return (off if previous == 0 else 0.7 * off + 0.3 * previous), True
+
+
+def fetch_history(session, interval, days):
+    """Up to `days` of closed PAXG candles from Binance, paging back 1000 at a time."""
+    step = {"5m": 5, "1h": 60}[interval] * 60_000
+    need = int(days * 24 * 60 * 60_000 / step)
+    out, end = [], None
+    while len(out) < need:
+        last = None
+        for url in BINANCE:
+            try:
+                params = {"symbol": "PAXGUSDT", "interval": interval, "limit": 1000}
+                if end:
+                    params["endTime"] = end
+                r = session.get(url, params=params, timeout=20, headers=UA)
+                r.raise_for_status()
+                rows = r.json()
+                break
+            except Exception as e:  # noqa: BLE001
+                last, rows = e, None
+        if rows is None:
+            raise last
+        if not rows:
+            break
+        now = time.time() * 1000
+        batch = [Candle(int(k[0]), float(k[1]), float(k[2]), float(k[3]), float(k[4]), float(k[5]))
+                 for k in rows if int(k[6]) < now]
+        out = batch + out
+        end = int(rows[0][0]) - 1
+        if len(rows) < 1000:
+            break
+    seen, uniq = set(), []
+    for x in out:
+        if x.t not in seen:
+            seen.add(x.t)
+            uniq.append(x)
+    return sorted(uniq, key=lambda x: x.t)[-need:]

@@ -262,14 +262,15 @@ function render() {
         ${score ? `<div class="meter" title="ពិន្ទុ ${score}/100"><i style="width:${score}%"></i></div><div class="small muted">ពិន្ទុ ${score}/100</div>` : ""}
       </div>
     </div>
-    <p class="summary">${esc(d.summary)}</p>`;
+    <p class="summary">${esc(d.summary)}</p>
+    ${d.strategy_name ? `<p class="small muted">🧠 យុទ្ធសាស្ត្រ៖ ${esc(d.strategy_name)} — ប្តូរដោយវាយ /strategy ក្នុង Telegram</p>` : ""}`;
 
   if (!d.offset_ok && st !== "CLOSED") html += `<section class="warn small">មិនអាចយកតម្លៃ spot បាន — តម្លៃអាចខុសពី OANDA ពីរបីដុល្លារ។</section>`;
 
   if (d.setup) {
     const s = d.setup;
     html += `<section><h2 class="side-${s.side}">សញ្ញា ${SIDE[s.side]}</h2>${levelGrid(s)}
-      <p class="small muted">បោស ${esc(s.swept)} (${fmt(s.swept_price)}) → MSS ក្រោម/លើ ${fmt(s.mss_ref)} → FVG។ ${s.reasons.map(esc).join("។ ")}។</p></section>`;
+      <p class="small muted">🧠 ${esc(s.strategy_name || "SMC")}<br>${(s.why || s.reasons || []).map(esc).join("។ ")}។</p></section>`;
   }
 
   if (d.candles && d.candles.length) html += `<section><h2>តារាង និងកម្រិតសំខាន់</h2>${chartSVG(d)}</section>`;

@@ -4,12 +4,12 @@ import tempfile
 import unittest
 from datetime import datetime, timezone
 
-from analyzer.core import Candle, ema, atr, prev_day_levels, asian_range, market_open, HOUR, MIN
-from analyzer.strategy import lot_size, find_setup
-from analyzer.analyze import analyze
-from analyzer.tracker import new_trade, update, stats
-from analyzer.news import news_block, parse_ff
-from analyzer.data import spot_offset
+from core import Candle, ema, atr, prev_day_levels, asian_range, market_open, HOUR, MIN
+from strategy import lot_size, find_setup
+from analyze import analyze
+from tracker import new_trade, update, stats
+from news import news_block, parse_ff
+from data import spot_offset
 
 NOW = int(datetime(2026, 11, 25, 9, 0, tzinfo=timezone.utc).timestamp() * 1000)   # Wed, London
 TUE = int(datetime(2026, 11, 24, tzinfo=timezone.utc).timestamp() * 1000)
@@ -183,7 +183,7 @@ class FakeTG:
     def __init__(self, updates):
         self.u, self.sent = updates, []
 
-    def updates(self, offset):
+    def updates(self, offset, timeout=0):
         u, self.u = self.u, []
         return u
 
