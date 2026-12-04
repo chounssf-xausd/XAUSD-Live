@@ -197,12 +197,17 @@ def run(store, token, now_ms=None, session=None, tg=None, fetch=None, wants=None
             state["seen"] = (state["seen"] + [tid])[-200:]
             trade = new_trade(s)
             trade["strategy"] = s.get("strategy", "smc")
+            trade["mode"] = state.get("strategy", DEFAULT)      # the option chosen with /strategy
             update(trade, [x for x in c5 if x.t > trade["created_t"]])
             if trade["status"] in ("pending", "open"):
                 state["trades"].append(trade)
                 new_signal = True
     state["trades"] = state["trades"][-100:]
     st = stats(state["trades"])
+    mode = state.get("strategy", DEFAULT)
+    st["current"] = stats([t for t in state["trades"]
+                           if (t.get("mode") or t.get("strategy") or "smc") == mode])
+    st["current_name"] = NAMES.get(mode, "")
 
     try:
         render(c5, result, chart_path)

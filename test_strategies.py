@@ -105,7 +105,7 @@ class ComboAndBacktest(unittest.TestCase):
         self.assertEqual(set(ORDER), set(NAMES))
         c5 = trend()
         rows = compare(c5, to_1h(c5))
-        self.assertEqual(len(rows), 5)
+        self.assertEqual(len(rows), 6)
         for _, _, st in rows:
             self.assertIn("per_day", st)
 
@@ -118,6 +118,37 @@ class ComboAndBacktest(unittest.TestCase):
         _, part = backtest(c5[:cut], [x for x in h if x.t < c5[cut].t], "ema")
         ids_full = [t["id"] for t in full if t["created_t"] < c5[cut - 1].t]
         self.assertEqual(ids_full, [t["id"] for t in part])
+
+
+class PlansStatsSpread(unittest.TestCase):
+    def test_ema_plan_follows_trend_and_says_ema21(self):
+        from strategies import watch_plans
+        c5 = trend()
+        h = to_1h(c5)
+        ctx = ctx_for(c5, h, c5[-1].t + 5 * MIN)
+        plans = watch_plans("ema", ctx, c5[-1].c)
+        self.assertEqual(list(plans), ["buy"])
+        self.assertIn("EMA21", plans["buy"]["cond"])
+        check_levels(self, plans["buy"])
+        smc = watch_plans("smc", ctx, c5[-1].c)
+        self.assertTrue(all("បោស" in p["cond"] for p in smc.values()))
+
+    def test_spread_lowers_result(self):
+        c5 = trend()
+        h = to_1h(c5)
+        a, _ = backtest(c5, h, "ema", spread=0.0)
+        b, _ = backtest(c5, h, "ema", spread=1.0)
+        self.assertEqual(a["signals"], b["signals"])
+        self.assertLess(b["total_r"], a["total_r"])
+
+    def test_stats_line_per_strategy(self):
+        import messages as M
+        old = {"wins": 1, "losses": 3, "win_rate": 25, "total_r": -0.7, "expired": 0,
+               "current": {"wins": 0, "losses": 0, "win_rate": None, "total_r": 0, "expired": 0},
+               "current_name": "EMA Trend Pullback (EMA 9/21/50 + RSI)"}
+        txt = "\n".join(M._stats_lines(old))
+        self.assertIn("លទ្ធផល EMA Trend Pullback៖ មិនទាន់មានសញ្ញាបញ្ចប់", txt)
+        self.assertIn("គ្រប់យុទ្ធសាស្ត្រ៖ ឈ្នះ 1 ចាញ់ 3", txt)
 
 
 class Commands(unittest.TestCase):

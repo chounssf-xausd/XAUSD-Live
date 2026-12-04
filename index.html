@@ -281,8 +281,8 @@ function render() {
 
   if (!d.setup && d.plans) {
     const plans = ["sell", "buy"].map(k => d.plans[k]).filter(Boolean);
-    if (plans.length) html += `<section><h2>ផែនការរង់ចាំ</h2><p class="small muted">មិនមែនជាសញ្ញាទេ។ ប្រើតែពេលតម្លៃបោសកម្រិតនោះ ហើយមាន MSS និង FVG។</p>` +
-      plans.map(p => `<div class="plan"><h3 class="side-${p.side}">${SIDE[p.side]} បើតម្លៃបោស ${esc(p.level)} (${fmt(p.level_price)})</h3>${levelGrid(p)}</div>`).join("") + `</section>`;
+    if (plans.length) html += `<section><h2>ផែនការរង់ចាំ</h2><p class="small muted">មិនមែនជាសញ្ញាទេ។ Bot នឹងផ្ញើសញ្ញាពេលលក្ខខណ្ឌគ្រប់។</p>` +
+      plans.map(p => `<div class="plan"><h3 class="side-${p.side}">${SIDE[p.side]} ${esc(p.cond || ("បើតម្លៃបោស " + p.level + " (" + fmt(p.level_price) + ")"))}</h3>${levelGrid(p)}</div>`).join("") + `</section>`;
   }
 
   if (d.pools && d.pools.length) {

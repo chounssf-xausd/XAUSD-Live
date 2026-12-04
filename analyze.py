@@ -1,7 +1,7 @@
 """Turns candles + news into one JSON-ready analysis result."""
 from core import (atr, ema, liquidity_pools, killzone, session, market_open, utc, KH_OFFSET_H, HOUR)
-from strategy import watch_plan, MIN_SCORE
-from strategies import run_strategy, NAMES, DEFAULT
+from strategy import MIN_SCORE
+from strategies import run_strategy, watch_plans, NAMES, DEFAULT, WAIT_HINT
 from news import news_block
 
 
@@ -37,7 +37,7 @@ def analyze(c5, c1h, now_ms, news_events=None, strategy=DEFAULT):
     setup, strat_checks = run_strategy(strategy, ctx)
     signal = setup if setup and setup["score"] >= MIN_SCORE and not block else None
 
-    plans = {s: watch_plan(s, price, pools, a) for s in ("sell", "buy")}
+    plans = watch_plans(strategy, ctx, price)
 
     bias_km = "ឡើង" if bias == "bull" else "ចុះ"
     checklist = [
@@ -65,7 +65,7 @@ def analyze(c5, c1h, now_ms, news_events=None, strategy=DEFAULT):
             summary = (f"មាន setup {setup['side'].upper()} តែពិន្ទុទាប ({setup['score']}/100) "
                        "ដូច្នេះមិនទាន់ផ្ញើសញ្ញា។")
         else:
-            summary = f"យុទ្ធសាស្ត្រ៖ {NAMES[strategy]} — រង់ចាំលក្ខខណ្ឌគ្រប់។"
+            summary = WAIT_HINT.get(strategy, "រង់ចាំលក្ខខណ្ឌគ្រប់។")
 
     return {
         "status": status, "price": price, "atr": a, "headline": headline, "summary": summary,

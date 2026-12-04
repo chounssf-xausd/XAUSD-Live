@@ -41,6 +41,7 @@ STRAT_HELP = {
     "breakout": "រង់ចាំតម្លៃបំបែក Asian Range (07–13) ពេល London/NY ហើយចូលពេល retest។ ប្រហែល 0–1 សញ្ញា/ថ្ងៃ",
     "smc_lite": "ដូច SMC ដើម តែមិនទាមទារ FVG ហើយចូលនៅ pullback 50–70%។ សញ្ញាច្រើនជាង SMC ដើម",
     "smc": "យុទ្ធសាស្ត្រដើម៖ Sweep + MSS + FVG។ តឹងរ៉ឹង សញ្ញាតិច",
+    "ema_breakout": "រត់តែ EMA Pullback និង Breakout (ដក SMC ចេញ) ហើយរើសពិន្ទុល្អបំផុត",
 }
 
 
@@ -76,7 +77,9 @@ def backtest(rows, current):
         from strategies import ORDER
         lines.append(f"🏆 ល្អបំផុត (សរុប R)៖ <b>{escape(best[1])}</b> — "
                      f"វាយ /strategy {ORDER.index(best[0]) + 1} ដើម្បីប្រើ")
-    lines.append("\nℹ️ ឈ្នះ = ប៉ះ TP1 យ៉ាងហោចណាស់។ R = ចំណេញ/ខាតគិតជាចំនួនហានិភ័យ "
+    from backtest import SPREAD
+    lines.append(f"\n💸 គិតថ្លៃ spread ${SPREAD:.2f} ក្នុងមួយការជួញដូររួចហើយ។")
+    lines.append("ℹ️ ឈ្នះ = ប៉ះ TP1 យ៉ាងហោចណាស់។ R = ចំណេញ/ខាតគិតជាចំនួនហានិភ័យ "
                  "(1R = ចំនួនដែលអ្នកប្រថុយក្នុង 1 ការជួញដូរ)។ សរុប R វិជ្ជមាន = ចំណេញ។\n"
                  "⚠️ លទ្ធផលអតីតកាល មិនធានាអនាគតទេ។")
     return "\n".join(lines)
@@ -97,6 +100,23 @@ def event(trade, ev, price):
             f"{EVENT_TEXT[ev]}\nតម្លៃឥឡូវ {f(price)}")
 
 
+def _wl(st):
+    return f"ឈ្នះ {st['wins']} ចាញ់ {st['losses']} ({st['win_rate']}%) សរុប {st['total_r']:+.1f}R"
+
+
+def _stats_lines(stats):
+    if not stats:
+        return []
+    cur = stats.get("current")
+    if cur is None:
+        return ["", f"📈 លទ្ធផលសញ្ញា៖ {_wl(stats)}"] if stats["wins"] + stats["losses"] else []
+    name = escape(stats.get("current_name", "").split(" (")[0])
+    out = ["", f"📈 លទ្ធផល {name}៖ " + (_wl(cur) if cur["wins"] + cur["losses"] else "មិនទាន់មានសញ្ញាបញ្ចប់")]
+    if stats["wins"] + stats["losses"] > cur["wins"] + cur["losses"]:
+        out.append(f"📊 គ្រប់យុទ្ធសាស្ត្រ៖ {_wl(stats)}")
+    return out
+
+
 def status(result, stats, balance, risk_pct, offset_ok):
     lines = [f"<b>{STATUS[result['status']]} — XAUUSD {f(result['price']) if result['price'] else ''}</b>",
              escape(result["headline"]), escape(result["summary"])]
@@ -112,13 +132,11 @@ def status(result, stats, balance, risk_pct, offset_ok):
     else:
         for side, p in (result.get("plans") or {}).items():
             if p:
-                lines += ["", f"<b>ផែនការរង់ចាំ {SIDE[side]}</b> បើតម្លៃបោស {escape(p['level'])} "
-                              f"({f(p['level_price'])})",
+                cond = p.get("cond") or f"បើតម្លៃបោស {p['level']} ({f(p['level_price'])})"
+                lines += ["", f"<b>ផែនការរង់ចាំ {SIDE[side]}</b> {escape(cond)}",
                           f"ចូល {f(p['entry_bottom'])} – {f(p['entry_top'])} • SL {f(p['sl'])} "
                           f"• TP1 {f(p['tp1'])} • TP2 {f(p['tp2'])}"]
-    if stats and stats["wins"] + stats["losses"]:
-        lines += ["", f"📈 លទ្ធផលសញ្ញា៖ ឈ្នះ {stats['wins']} ចាញ់ {stats['losses']} "
-                      f"({stats['win_rate']}%) សរុប {stats['total_r']:+.1f}R"]
+    lines += _stats_lines(stats)
     if not offset_ok:
         lines.append("\n⚠️ មិនអាចយកតម្លៃ spot បាន — តម្លៃអាចខុសពី OANDA ពីរបីដុល្លារ")
     return "\n".join(lines)

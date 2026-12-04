@@ -10,7 +10,7 @@ Every setup dict has the same keys so the tracker, Telegram messages and the pag
 for all strategies.
 """
 from core import ema, rsi, swings, killzone, asian_range, day_start, utc, ASIA_UTC, HOUR
-from strategy import find_setup, _mirror_candles, _mirror_pools, targets
+from strategy import find_setup, watch_plan, _mirror_candles, _mirror_pools, targets
 
 NAMES = {
     "smc": "SMC ដើម (Sweep + MSS + FVG)",
@@ -18,8 +18,18 @@ NAMES = {
     "ema": "EMA Trend Pullback (EMA 9/21/50 + RSI)",
     "breakout": "Asian Range Breakout (London/NY)",
     "combo": "Combo — ទាំងអស់ រើសពិន្ទុល្អបំផុត",
+    "ema_breakout": "EMA + Breakout (តែ 2 យុទ្ធសាស្ត្រដែលចំណេញ)",
 }
-ORDER = ["combo", "ema", "breakout", "smc_lite", "smc"]
+ORDER = ["combo", "ema", "breakout", "smc_lite", "smc", "ema_breakout"]
+COMBOS = {"combo": ["ema", "breakout", "smc_lite", "smc"], "ema_breakout": ["ema", "breakout"]}
+WAIT_HINT = {
+    "ema": "រង់ចាំតម្លៃថយមកប៉ះ EMA21 តាមទិសនិន្នាការ 1H ហើយមានទៀនបញ្ជាក់។",
+    "breakout": "រង់ចាំតម្លៃបំបែក Asian Range ពេល London/New York ហើយ retest។",
+    "smc_lite": "រង់ចាំតម្លៃបោស liquidity ហើយមាន MSS រួច pullback 50–70%។",
+    "smc": "រង់ចាំតម្លៃបោស liquidity (PDH/PDL/Asian/Equal) ហើយមាន MSS និង FVG។",
+    "combo": "រង់ចាំយុទ្ធសាស្ត្រណាមួយក្នុងចំណោម 4 មានលក្ខខណ្ឌគ្រប់។",
+    "ema_breakout": "រង់ចាំ EMA pullback ឬ Asian Range breakout។",
+}
 DEFAULT = "combo"
 
 FRESH_BARS = 3            # a new-style signal is only sent within 15 minutes of its candle
@@ -272,14 +282,14 @@ FUNCS = {"smc": smc, "smc_lite": smc_lite, "ema": ema_pullback, "breakout": brea
 
 
 def run_strategy(name, ctx):
-    """Returns (setup, checklist) for one strategy name (or 'combo')."""
+    """Returns (setup, checklist) for one strategy name (or a combo)."""
     if name in FUNCS:
         s, chk = FUNCS[name](ctx)
         if s and ctx["news"]:
             s = dict(s, score=max(0, s["score"] - 25))
         return s, chk
     found, chk = [], []
-    for key in ("ema", "breakout", "smc_lite", "smc"):
+    for key in COMBOS.get(name, COMBOS["combo"]):
         s, _ = FUNCS[key](ctx)
         ok = bool(s)
         chk.append({"ok": ok, "text": f"{NAMES[key].split(' (')[0]}៖ " +
@@ -299,3 +309,79 @@ def run_strategy(name, ctx):
     if ctx["news"]:
         best = dict(best, score=max(0, best["score"] - 25))
     return best, chk
+
+
+# ---------------------------------------------------------------- waiting plans (not signals)
+def _plan(strategy, side, top, bot, sl, ctx, cond, level, level_price, tp_r=(1.5, 2.5)):
+    s = _setup(strategy, side, top, bot, sl, ctx["pools"], ctx["atr"], 0, 0, [], tp_r=tp_r)
+    if not s:
+        return None
+    return dict(s, cond=cond, level=level, level_price=level_price)
+
+
+def _ema_plans(ctx):
+    c, a, bias = ctx["c5"], ctx["atr"], ctx["bias"]
+    if len(c) < 80 or a <= 0:
+        return {}
+    closes = [x.c for x in c]
+    e21, e50 = ema(closes, 21)[-1], ema(closes, 50)[-1]
+    up = bias == "bull"
+    if (up and e21 < e50) or (not up and e21 > e50):
+        return {}                                   # EMAs not lined up with the trend yet
+    if up:
+        top, bot, sl = e21 + 0.15 * a, e21 - 0.15 * a, e21 - 1.2 * a
+    else:
+        top, bot, sl = e21 + 0.15 * a, e21 - 0.15 * a, e21 + 1.2 * a
+    side = "buy" if up else "sell"
+    cond = (f"បើតម្លៃថយមកប៉ះ EMA21 ({e21:.2f}) ហើយមានទៀន{'បៃតង' if up else 'ក្រហម'}បញ្ជាក់")
+    p = _plan("ema", side, top, bot, sl, ctx, cond, "EMA21", e21)
+    return {side: p} if p else {}
+
+
+def _breakout_plans(ctx):
+    c, a, now = ctx["c5"], ctx["atr"], ctx["now_ms"]
+    ar = asian_range(c, now)
+    if not ar or a <= 0 or utc(now).hour >= 16:
+        return {}
+    hi, lo = ar
+    rng = hi - lo
+    if not 1.5 * a <= rng <= 14 * a:
+        return {}
+    start = day_start(now) + ASIA_UTC[1] * HOUR
+    after = [x for x in c if x.t >= start]
+    out = {}
+    if not any(x.c > hi + 0.1 * a for x in after) and not any(x.c < lo - 0.1 * a for x in after):
+        sl = max(1.0 * a, 0.25 * rng)
+        out["buy"] = _plan("breakout", "buy", hi + 0.35 * a, hi, hi - sl, ctx,
+                           f"បើទៀន 5m បិទលើ Asian High ({hi:.2f}) រួចត្រឡប់មក retest",
+                           "Asian High", hi, (1.5, 3.0))
+        out["sell"] = _plan("breakout", "sell", lo, lo - 0.35 * a, lo + sl, ctx,
+                            f"បើទៀន 5m បិទក្រោម Asian Low ({lo:.2f}) រួចត្រឡប់មក retest",
+                            "Asian Low", lo, (1.5, 3.0))
+    return {k: v for k, v in out.items() if v}
+
+
+def _smc_plans(ctx, price):
+    out = {}
+    for side in ("sell", "buy"):
+        p = watch_plan(side, price, ctx["pools"], ctx["atr"])
+        if p:
+            p = dict(p, cond=f"បើតម្លៃបោស {p['level']} ({p['level_price']:.2f}) ហើយមាន MSS")
+            out[side] = p
+    return out
+
+
+def watch_plans(name, ctx, price):
+    """Where the chosen strategy would trade next (shown while waiting)."""
+    parts = COMBOS.get(name, [name])
+    out = {}
+    for key in parts:                       # first strategy in the list wins each side
+        if key == "ema":
+            got = _ema_plans(ctx)
+        elif key == "breakout":
+            got = _breakout_plans(ctx)
+        else:
+            got = _smc_plans(ctx, price) if not out else {}
+        for side, p in got.items():
+            out.setdefault(side, p)
+    return out

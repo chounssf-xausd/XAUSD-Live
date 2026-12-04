@@ -1,6 +1,7 @@
 """Walk-forward backtest: replays past candles one 5-minute step at a time, asks a strategy
 what it would have signalled, and follows each signal with the same tracker the bot uses.
 No look-ahead: at each step the strategy only sees candles that had already closed."""
+import os
 from bisect import bisect_right
 
 from core import atr, ema, liquidity_pools, market_open, MIN
@@ -8,10 +9,12 @@ from strategy import MIN_SCORE
 from strategies import run_strategy, NAMES
 from tracker import new_trade, update, stats
 
+SPREAD = float(os.environ.get("SPREAD_USD", "0.35"))   # broker cost per trade in $ (spread + slippage)
 WINDOW = 400          # 5m candles the strategy sees at each step (~33 hours)
 
 
-def backtest(c5, c1h, strategy, news_events=None, step=1, min_score=MIN_SCORE):
+def backtest(c5, c1h, strategy, news_events=None, step=1, min_score=MIN_SCORE, spread=None):
+    spread = SPREAD if spread is None else spread
     from news import news_block
     news_events = news_events or []
     c5 = [x for x in c5 if market_open(x.t)]
@@ -51,6 +54,8 @@ def backtest(c5, c1h, strategy, news_events=None, step=1, min_score=MIN_SCORE):
         if t["status"] not in ("pending", "open"):
             continue                                       # already over before we could act
         update(t, c5[i + 1:])
+        if t["result_r"] is not None and t["fill"] is not None and abs(t["sl"] - t["fill"]) > 0:
+            t["result_r"] = round(t["result_r"] - spread / abs(t["sl"] - t["fill"]), 2)
         t["_end"] = t["last_t"] if t["status"] in ("sl", "tp2", "be", "expired") else 10 ** 15
         trades.append(t)
     days = max(1, (c5[-1].t - c5[WINDOW].t) / (24 * 60 * MIN)) if len(c5) > WINDOW else 1
@@ -64,7 +69,7 @@ def backtest(c5, c1h, strategy, news_events=None, step=1, min_score=MIN_SCORE):
 def compare(c5, c1h, news_events=None, names=None):
     """Runs every strategy; returns list of (key, name, stats)."""
     out = []
-    for key in names or ["ema", "breakout", "smc_lite", "smc", "combo"]:
+    for key in names or ["ema", "breakout", "smc_lite", "smc", "combo", "ema_breakout"]:
         st, _ = backtest(c5, c1h, key, news_events)
         out.append((key, NAMES[key], st))
     return out
