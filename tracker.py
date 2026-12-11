@@ -35,7 +35,8 @@ def update(t, candles):
             t["waited"] += 1
             touched = (x.h >= t["entry_bottom"]) if sell else (x.l <= t["entry_top"])
             if touched:
-                t["fill"] = t["entry_bottom"] if sell else t["entry_top"]
+                # a limit order fills at its price, or better if the candle opens past it
+                t["fill"] = max(x.o, t["entry_bottom"]) if sell else min(x.o, t["entry_top"])
                 t["status"] = "open"
                 events.append("filled")
             elif hit_tp1 or t["waited"] > PENDING_MAX:
@@ -75,4 +76,5 @@ def stats(trades):
     total_r = round(sum(t["result_r"] or 0 for t in done), 2)
     rate = round(100 * wins / (wins + losses)) if wins + losses else None
     return {"wins": wins, "losses": losses, "win_rate": rate, "total_r": total_r,
+            "avg_r": round(total_r / len(done), 3) if done else None,
             "expired": sum(1 for t in trades if t["status"] == "expired")}

@@ -37,11 +37,14 @@ def signal(result, balance, risk_pct):
 
 STRAT_HELP = {
     "combo": "រត់ទាំង 4 ខាងក្រោម ហើយរើសសញ្ញាពិន្ទុខ្ពស់បំផុត។ បើ 2 យុទ្ធសាស្ត្រព្រមគ្នា ពិន្ទុកើន។ សញ្ញាច្រើនបំផុត",
-    "ema": "ដើរតាមនិន្នាការ 1H៖ រង់ចាំតម្លៃថយមក EMA21 ហើយមានទៀនបញ្ជាក់ + RSI។ ពេញនិយមបំផុត សញ្ញាច្រើន",
-    "breakout": "រង់ចាំតម្លៃបំបែក Asian Range (07–13) ពេល London/NY ហើយចូលពេល retest។ ប្រហែល 0–1 សញ្ញា/ថ្ងៃ",
+    "ema": "ដើរតាមនិន្នាការ 1H៖ រង់ចាំតម្លៃថយមក EMA21 ហើយមានទៀនបញ្ជាក់ + RSI។ មិនជួញដូរម៉ោងអាស៊ី 07:00–14:00 (ខាតក្នុង backtest)។ ✅ ល្អបំផុតលើទិន្នន័យ MT5 ពិត",
+    "breakout": "រង់ចាំតម្លៃបំបែក Asian Range (07–13) ពេល London/NY ហើយចូលពេល retest។ ប្រហែល 0–1 សញ្ញា/ថ្ងៃ។ ⚠️ ស្ទើរគ្មានចំណេញលើទិន្នន័យ MT5 ពិត",
     "smc_lite": "ដូច SMC ដើម តែមិនទាមទារ FVG ហើយចូលនៅ pullback 50–70%។ សញ្ញាច្រើនជាង SMC ដើម",
     "smc": "យុទ្ធសាស្ត្រដើម៖ Sweep + MSS + FVG។ តឹងរ៉ឹង សញ្ញាតិច",
     "ema_breakout": "រត់តែ EMA Pullback និង Breakout (ដក SMC ចេញ) ហើយរើសពិន្ទុល្អបំផុត",
+    "ema2": "សាកល្បង៖ EMA Pullback តឹងជាងមុន — តែពេលនិន្នាការ 1H ច្បាស់ និងម៉ោង London/NY, SL ធំជាងមុន, TP1 = 1R ដូច្នេះប៉ះ TP ញឹកជាង",
+    "breakout2": "ថ្មី៖ Breakout ស្របនិន្នាការ ចូលតែក្រោយ retest + ទៀនបញ្ជាក់, TP1 = 1R។ សញ្ញាតិច",
+    "trend_v2": "ថ្មី៖ រួម EMA v2 + Breakout v2 ហើយរើសពិន្ទុល្អបំផុត",
 }
 
 
@@ -49,8 +52,15 @@ def _bt_line(st):
     if not st or not st.get("signals"):
         return "គ្មានសញ្ញា"
     wr = f"{st['win_rate']}%" if st["win_rate"] is not None else "–"
-    return (f"{st['signals']} សញ្ញា (~{st['per_day']}/ថ្ងៃ) • ឈ្នះ {wr} • "
+    line = (f"{st['signals']} សញ្ញា (~{st['per_day']}/ថ្ងៃ) • ប៉ះ TP1 {wr} • "
             f"សរុប {st['total_r']:+.1f}R")
+    if st.get("avg_r") is not None:
+        line += f" • {st['avg_r']:+.2f}R/ការជួញដូរ"
+    if "half1_r" in st:
+        steady = (st["half1_r"] > 0) == (st["half2_r"] > 0)
+        line += (f"\n   ពាក់កណ្តាលទី1 {st['half1_r']:+.1f}R • ទី2 {st['half2_r']:+.1f}R "
+                 + ("✅ ស្ថិរភាព" if steady and st["half1_r"] > 0 else "⚠️ មិនស្ថិរភាព"))
+    return line
 
 
 def strategy_menu(current, bt=None):
@@ -62,24 +72,30 @@ def strategy_menu(current, bt=None):
         if bt and k in bt:
             lines.append(f"📊 Backtest៖ {_bt_line(bt[k])}")
         lines.append("")
-    lines.append("វាយ <b>/strategy 2</b> (លេខ) ដើម្បីប្តូរ។\nវាយ <b>/backtest</b> ដើម្បីសាកល្បងលើ 30 ថ្ងៃមុន។")
+    lines.append("វាយ <b>/strategy 2</b> (លេខ) ដើម្បីប្តូរ។\nវាយ <b>/backtest</b> ដើម្បីសាកល្បងលើ 60 ថ្ងៃមុន។")
     return "\n".join(lines)
 
 
 def backtest(rows, current):
-    best = max((r for r in rows if r[2].get("signals", 0) >= 10),
-               key=lambda r: r[2]["total_r"], default=None)
-    lines = ["<b>📊 លទ្ធផល Backtest (30 ថ្ងៃមុន)</b>", ""]
+    best = max((r for r in rows if r[2].get("signals", 0) >= 20 and r[2].get("half1_r", 0) > 0
+                and r[2].get("half2_r", 0) > 0), key=lambda r: r[2]["avg_r"] or 0, default=None)
+    from backtest import HIST_DAYS
+    lines = [f"<b>📊 លទ្ធផល Backtest ({HIST_DAYS} ថ្ងៃមុន)</b>", ""]
     for k, name, st in rows:
         mark = "👉 " if k == current else ""
         lines += [f"{mark}<b>{escape(name)}</b>", _bt_line(st), ""]
     if best:
         from strategies import ORDER
-        lines.append(f"🏆 ល្អបំផុត (សរុប R)៖ <b>{escape(best[1])}</b> — "
-                     f"វាយ /strategy {ORDER.index(best[0]) + 1} ដើម្បីប្រើ")
+        lines.append(f"🏆 ល្អបំផុត (ចំណេញ R/ការជួញដូរ ហើយវិជ្ជមានទាំង 2 ពាក់កណ្តាល)៖ "
+                     f"<b>{escape(best[1])}</b> — វាយ /strategy {ORDER.index(best[0]) + 1} ដើម្បីប្រើ")
+    else:
+        lines.append("⚠️ គ្មានយុទ្ធសាស្ត្រណាចំណេញស្ថិរភាព (≥20 សញ្ញា វិជ្ជមានទាំង 2 ពាក់កណ្តាល) — "
+                     "ប្រើ lot តូច ឬរង់ចាំ")
     from backtest import SPREAD
     lines.append(f"\n💸 គិតថ្លៃ spread ${SPREAD:.2f} ក្នុងមួយការជួញដូររួចហើយ។")
-    lines.append("ℹ️ ឈ្នះ = ប៉ះ TP1 យ៉ាងហោចណាស់។ R = ចំណេញ/ខាតគិតជាចំនួនហានិភ័យ "
+    lines.append("ℹ️ ប៉ះ TP1 % ខ្ពស់ មិនមែនមានន័យថាចំណេញទេ — សូមមើល R/ការជួញដូរ "
+                 "(វិជ្ជមាន = ចំណេញ)។\n"
+                 "ឈ្នះ = ប៉ះ TP1 យ៉ាងហោចណាស់។ R = ចំណេញ/ខាតគិតជាចំនួនហានិភ័យ "
                  "(1R = ចំនួនដែលអ្នកប្រថុយក្នុង 1 ការជួញដូរ)។ សរុប R វិជ្ជមាន = ចំណេញ។\n"
                  "⚠️ លទ្ធផលអតីតកាល មិនធានាអនាគតទេ។")
     return "\n".join(lines)
@@ -161,7 +177,7 @@ WELCOME = ("<b>សួស្តី! ខ្ញុំជា Gold Live Bot 🟡</b>\
            "• សង្ខេបរៀងរាល់ព្រឹក ម៉ោង 7\n• របាយការណ៍ខ្លីរៀងរាល់ 1 ម៉ោង\n\n"
            "ពាក្យបញ្ជា៖\n/status — ស្ថានភាពឥឡូវ\n/balance 1000 — កំណត់ទុន ($)\n"
            "/risk 1 — កំណត់ហានិភ័យ (%)\n/hourly off — បិទសាររៀងរាល់ម៉ោង (/hourly on បើកវិញ)\n"
-           "/strategy — ជ្រើសយុទ្ធសាស្ត្រ\n/backtest — សាកល្បងយុទ្ធសាស្ត្រលើ 30 ថ្ងៃមុន\n\n"
+           "/strategy — ជ្រើសយុទ្ធសាស្ត្រ\n/backtest — សាកល្បងយុទ្ធសាស្ត្រលើ 60 ថ្ងៃមុន\n\n"
            "ចុចប៊ូតុងខាងក្រោមដើម្បីបើកទំព័រ Gold Live។\n\n"
            "⚠️ នេះគ្រាន់តែជាជំនួយវិភាគ មិនមែនការធានាថាឈ្នះទេ។")
 

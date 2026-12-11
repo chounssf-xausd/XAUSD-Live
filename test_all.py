@@ -163,6 +163,13 @@ class Tracker(unittest.TestCase):
         ev = update(self.t, [T(i, 95, 96, 94, 95) for i in range(1, 30)])
         self.assertEqual(ev, ["expired"])
 
+    def test_fill_at_open_when_better(self):
+        from tracker import new_trade, update
+        t = new_trade({"side": "buy", "entry_top": 101, "entry_bottom": 99, "sl": 95,
+                       "tp1": 110, "tp2": 120, "fvg_t": 1000})
+        update(t, [T(2000, 100, 100.5, 99.8, 100.2)])      # opens inside the zone -> fills at 100
+        self.assertEqual(t["fill"], 100)
+
     def test_old_candles_ignored(self):
         update(self.t, [T(1, 98, 101, 97, 99)])
         self.assertEqual(update(self.t, [T(1, 98, 101, 97, 99)]), [])

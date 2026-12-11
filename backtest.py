@@ -10,6 +10,8 @@ from strategies import run_strategy, NAMES
 from tracker import new_trade, update, stats
 
 SPREAD = float(os.environ.get("SPREAD_USD", "0.35"))   # broker cost per trade in $ (spread + slippage)
+HIST_DAYS = 60        # days of history used by /backtest
+COMPARE = ["ema_breakout", "ema", "breakout", "ema2", "breakout2", "trend_v2"]
 WINDOW = 400          # 5m candles the strategy sees at each step (~33 hours)
 
 
@@ -60,6 +62,11 @@ def backtest(c5, c1h, strategy, news_events=None, step=1, min_score=MIN_SCORE, s
         trades.append(t)
     days = max(1, (c5[-1].t - c5[WINDOW].t) / (24 * 60 * MIN)) if len(c5) > WINDOW else 1
     st = stats(trades)
+    # same result in the first and second half of the period = more trustworthy
+    if trades:
+        mid_t = (c5[WINDOW].t + c5[-1].t) / 2
+        st["half1_r"] = stats([t for t in trades if t["created_t"] < mid_t])["total_r"]
+        st["half2_r"] = stats([t for t in trades if t["created_t"] >= mid_t])["total_r"]
     st["signals"] = len(trades)
     st["per_day"] = round(len(trades) / days * 5 / 7, 1)     # per trading day
     st["days"] = round(days)
@@ -69,7 +76,7 @@ def backtest(c5, c1h, strategy, news_events=None, step=1, min_score=MIN_SCORE, s
 def compare(c5, c1h, news_events=None, names=None):
     """Runs every strategy; returns list of (key, name, stats)."""
     out = []
-    for key in names or ["ema", "breakout", "smc_lite", "smc", "combo", "ema_breakout"]:
+    for key in names or COMPARE:
         st, _ = backtest(c5, c1h, key, news_events)
         out.append((key, NAMES[key], st))
     return out

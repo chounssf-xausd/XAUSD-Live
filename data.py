@@ -48,6 +48,24 @@ def fetch_candles(session, interval, limit):
     raise RuntimeError("; ".join(errors))
 
 
+def fetch_paxg_price(session):
+    """PAXG price right now (not the last closed candle), so it can be compared with spot."""
+    for url in [u.replace("/klines", "/ticker/price") for u in BINANCE]:
+        try:
+            r = session.get(url, params={"symbol": "PAXGUSDT"}, timeout=10, headers=UA)
+            r.raise_for_status()
+            return float(r.json()["price"])
+        except Exception:  # noqa: BLE001
+            pass
+    try:
+        r = session.get("https://www.okx.com/api/v5/market/ticker", params={"instId": "PAXG-USDT"},
+                        timeout=10, headers=UA)
+        r.raise_for_status()
+        return float(r.json()["data"][0]["last"])
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def fetch_spot(session):
     """Spot XAU/USD mid price from Swissquote, or None."""
     try:
@@ -70,7 +88,8 @@ def spot_offset(spot, paxg_last, previous=0.0):
     off = spot - paxg_last
     if abs(off) > 0.02 * paxg_last:
         return previous, False
-    return (off if previous == 0 else 0.7 * off + 0.3 * previous), True
+    # move slowly: a jumpy offset shifts every candle and fakes SL/TP touches
+    return (off if previous == 0 else 0.2 * off + 0.8 * previous), True
 
 
 def fetch_history(session, interval, days):

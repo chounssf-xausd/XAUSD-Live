@@ -10,7 +10,7 @@ import requests
 import data as D
 from analyze import analyze, kh_time
 from strategies import NAMES, ORDER, DEFAULT
-from backtest import compare
+from backtest import compare, HIST_DAYS
 from core import KH_OFFSET_H, HOUR, utc
 from news import fetch_news, upcoming
 from tracker import new_trade, update, stats, CLOSED
@@ -22,7 +22,7 @@ DEFAULT_STATE = {"owner": None, "offset_id": 0, "trades": [], "seen": [], "last_
                  "balance": 1000.0, "risk_pct": 1.0, "price_offset": 0.0, "fail_count": 0,
                  "hourly": True, "last_hourly": None, "menu_url": None,
                  "strategy": DEFAULT, "cmd_ver": 1}
-CMD_VER = 2          # bump when the Telegram command menu changes
+CMD_VER = 3          # bump when the Telegram command menu changes
 DEFAULT_REPO = "chounssf-xausd/XAUSD-Live"
 
 
@@ -103,7 +103,7 @@ def handle_updates(tg, state, url, timeout=0):
                 tg.send(chat, "សូមវាយដូចនេះ៖ /balance 1000 ឬ /risk 1")
         elif cmd == "/backtest":
             wants.add("backtest")
-            tg.send(chat, "⏳ កំពុងសាកល្បងយុទ្ធសាស្ត្រទាំងអស់លើទិន្នន័យ 30 ថ្ងៃមុន… (ប្រហែល 1 នាទី)")
+            tg.send(chat, "⏳ កំពុងសាកល្បងយុទ្ធសាស្ត្រទាំងអស់លើទិន្នន័យ 60 ថ្ងៃមុន… (ប្រហែល 2–3 នាទី)")
         elif cmd == "/strategy":
             pick = args[0].lower() if args else ""
             if pick.isdigit() and 1 <= int(pick) <= len(ORDER):
@@ -151,6 +151,7 @@ def run(store, token, now_ms=None, session=None, tg=None, fetch=None, wants=None
         "c5": lambda: D.fetch_candles(session, "5m", 600),
         "c1h": lambda: D.fetch_candles(session, "1h", 300),
         "spot": lambda: D.fetch_spot(session),
+        "paxg_now": lambda: D.fetch_paxg_price(session),
         "news": lambda: fetch_news(session),
     }
     generated = datetime.fromtimestamp(now_ms / 1000, tz=timezone.utc).isoformat()
@@ -168,8 +169,12 @@ def run(store, token, now_ms=None, session=None, tg=None, fetch=None, wants=None
         return None
     state["fail_count"] = 0
 
-    offset, offset_ok = D.spot_offset(fetch["spot"](), c5[-1].c, state["price_offset"])
+    spot = fetch["spot"]()
+    paxg_now = fetch.get("paxg_now", lambda: None)() if spot is not None else None
+    # compare spot with PAXG at the same moment (the last closed candle can be ~5 minutes old)
+    offset, offset_ok = D.spot_offset(spot, paxg_now or c5[-1].c, state["price_offset"])
     state["price_offset"] = offset
+    raw5 = c5
     c5, c1h = D.shift(c5, offset), D.shift(c1h, offset)
     try:
         news = fetch["news"]()
@@ -182,7 +187,10 @@ def run(store, token, now_ms=None, session=None, tg=None, fetch=None, wants=None
     msgs = []
     for t in state["trades"]:
         if t["status"] not in CLOSED:
-            for ev in update(t, c5):
+            # judge each trade with the price shift it was created with, so offset changes
+            # between rounds can't fake an SL or TP touch
+            t_c5 = D.shift(raw5, t["offset"]) if "offset" in t else c5
+            for ev in update(t, t_c5):
                 msgs.append(M.event(t, ev, result["price"]))
 
     # new signal (once per setup)
@@ -198,6 +206,7 @@ def run(store, token, now_ms=None, session=None, tg=None, fetch=None, wants=None
             trade = new_trade(s)
             trade["strategy"] = s.get("strategy", "smc")
             trade["mode"] = state.get("strategy", DEFAULT)      # the option chosen with /strategy
+            trade["offset"] = offset
             update(trade, [x for x in c5 if x.t > trade["created_t"]])
             if trade["status"] in ("pending", "open"):
                 state["trades"].append(trade)
@@ -216,8 +225,8 @@ def run(store, token, now_ms=None, session=None, tg=None, fetch=None, wants=None
 
     if tg and state["owner"] and "backtest" in wants:
         try:
-            h5 = fetch.get("hist5", lambda: D.fetch_history(session, "5m", 30))()
-            h1 = fetch.get("hist1h", lambda: D.fetch_history(session, "1h", 45))()
+            h5 = fetch.get("hist5", lambda: D.fetch_history(session, "5m", HIST_DAYS))()
+            h1 = fetch.get("hist1h", lambda: D.fetch_history(session, "1h", HIST_DAYS + 15))()
             h5, h1 = D.shift(h5, offset), D.shift(h1, offset)
             rows = compare(h5, h1)
             state["bt_last"] = {k: st for k, _, st in rows}

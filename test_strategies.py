@@ -72,7 +72,7 @@ class EmaPullback(unittest.TestCase):
         for i in range(400, len(c5)):
             win = c5[i - 400:i + 1]
             s, chk = run_strategy("ema", ctx_for(win, [x for x in h if x.t + HOUR <= win[-1].t], win[-1].t + 5 * MIN))
-            self.assertEqual(len(chk), 3)
+            self.assertEqual(len(chk), 4)
             if s:
                 found += 1
                 check_levels(self, s)
@@ -133,6 +133,33 @@ class PlansStatsSpread(unittest.TestCase):
         smc = watch_plans("smc", ctx, c5[-1].c)
         self.assertTrue(all("បោស" in p["cond"] for p in smc.values()))
 
+    def test_v2_levels_are_exact_r(self):
+        from strategies import _fixed_setup
+        s = _fixed_setup("ema2", "buy", 3600.0, 3596.0, 1, 70, ["x"])
+        self.assertAlmostEqual(s["tp1"], 3604.0)
+        self.assertAlmostEqual(s["tp2"], 3608.0)
+        self.assertTrue(s["entry_bottom"] < 3600 < s["entry_top"])
+        s = _fixed_setup("ema2", "sell", 3600.0, 3605.0, 1, 70, ["x"])
+        self.assertAlmostEqual(s["tp1"], 3595.0)
+        self.assertAlmostEqual(s["tp2"], 3590.0)
+
+    def test_v2_only_with_clear_trend_and_in_hours(self):
+        c5 = trend(days=4)
+        c1h = to_1h(c5)
+        seen = []
+        for k in range(300, len(c5), 3):
+            now = c5[k].t + 5 * MIN
+            ctx = ctx_for(c5[:k + 1], [x for x in c1h if x.t + HOUR <= now], now)
+            s, chk = run_strategy("ema2", ctx)
+            self.assertTrue(chk)
+            if s:
+                seen.append(s)
+                self.assertEqual(s["side"], "buy")
+                self.assertTrue(7 <= datetime.fromtimestamp(s["fvg_t"] / 1000, tz=timezone.utc).hour < 17)
+                self.assertTrue(s["sl"] < s["entry_bottom"] < s["tp1"] < s["tp2"])
+                self.assertGreaterEqual(s["entry_top"] - s["sl"], 1.2 * ctx["atr"] * 0.99)
+        self.assertTrue(seen, "ema2 should find at least one pullback in a steady uptrend")
+
     def test_spread_lowers_result(self):
         c5 = trend()
         h = to_1h(c5)
@@ -167,7 +194,7 @@ class Commands(unittest.TestCase):
         texts = [t for _, t in tg.sent]
         self.assertTrue(any("ជ្រើសយុទ្ធសាស្ត្រ" in t for t in texts))
         self.assertTrue(any("លទ្ធផល Backtest" in t for t in texts))
-        self.assertIn("combo", state["bt_last"])
+        self.assertIn("trend_v2", state["bt_last"])
 
 
 if __name__ == "__main__":
